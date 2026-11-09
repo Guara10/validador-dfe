@@ -109,6 +109,10 @@ describe('NT 2026.002: referências vedadas', () => {
     expect(L[f.replace!.from - 2]).toBe('INCLUIRPARTE=NREF');
     expect(L[f.replace!.to]).toBe('SALVARPARTE=NREF');
     expect(f.replace!.lines).toEqual(['refNFe_BA02=4326110000005912806255______________________']);
+    // a mesma troca no XML montado do TX2 (aba "XML montado")
+    const X = a.generatedXml!.split(/\r?\n/);
+    expect(X[f.xmlReplace!.from - 1].trim()).toBe('<refNFP>');
+    expect(X[f.xmlReplace!.to - 1].trim()).toBe('</refNFP>');
   });
   it('no XML a troca é do grupo <refNFP> pelo <refNFe>', async () => {
     const t = afterIde(TX2.replace('tpAmb_B24=2', 'tpAmb_B24=1'), nref);

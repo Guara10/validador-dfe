@@ -120,7 +120,7 @@ export function runMocRules(nfe: XNode, ctx: RuleCtx): Finding[] {
         message: `Desde a NT 2026.002 (${tpAmb === '2' ? 'homologação em 01/09/2026' : 'produção em 05/10/2026'}) a SEFAZ não aceita o grupo refNFP (NF de produtor ${modP === '01' ? 'avulsa' : 'modelo 4'}${nNFp ? `, nº ${nNFp}` : ''}${serieP ? ` série ${serieP}` : ''}). A nota do produtor tem que ser referenciada pela chave da NF-e dele (refNFe). No RS o talão modelo 4 está proibido desde 2026, então o produtor deve ter emitido NF-e (normalmente série 920 a 969 para CPF). A SEFAZ pode devolver 682 ("Proibido referenciar NF de Produtor") ou 225 apontando um campo do refNFP.`,
         ...at(p),
         fix: { text: `Troque os campos da NF de produtor pela chave da NF-e do produtor (refNFe). A chave está no DANFE ou no XML da nota do produtor${prefixo ? `; ela começa com ${prefixo} (UF, mês de emissão, CPF/CNPJ do produtor e modelo 55), e os 22 dígitos que faltam (série, número, código e dígito) vêm do DANFE` : ''}.` },
-        replaceGroup: { tag: 'refNFP', tx2: [`refNFe_BA02=${chave}`], xml: [`<refNFe>${chave}</refNFe>`] },
+        replaceGroup: { tag: 'refNFP', tx2: [`refNFe_BA02=${chave}`], xml: [`<refNFe>${chave}</refNFe>`], xmlFrom: p.fmtLine, xmlTo: p.fmtEndLine },
       });
       continue;
     }

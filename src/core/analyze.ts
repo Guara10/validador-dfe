@@ -142,6 +142,13 @@ export async function analyzeTx2(text: string, eng: Engine): Promise<Analysis[]>
     }
     pointToGhost(findings, true);
     resolveReplace(findings, text, 'tx2');
+    const xl = xml.split(/\r?\n/);
+    for (const f of findings) {
+      const g = f.replaceGroup;
+      if (!g?.xmlFrom || !g.xmlTo || !xl[g.xmlFrom - 1]) continue;
+      const indent = xl[g.xmlFrom - 1].match(/^\s*/)![0];
+      f.xmlReplace = { from: g.xmlFrom, to: g.xmlTo, lines: g.xml.map((l) => indent + l) };
+    }
     out.push({
       kind: 'tx2', source: text, generatedXml: xml,
       findings: sortFindings(dedupe(findings)),

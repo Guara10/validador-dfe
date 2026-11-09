@@ -441,6 +441,11 @@ function ghostSnippet(f: Finding, a: Analysis): HTMLElement | null {
   return box;
 }
 /** Trecho do arquivo com a linha atual (riscada) e a linha corrigida. */
+/** linha riscada: a indentação fica fora do risco (inline-block não herda o text-decoration) */
+function indented(l: string, kind: 'xml' | 'tx2'): string {
+  const ind = l.match(/^\s*/)![0];
+  return (ind ? `<span class="ind">${ind}</span>` : '') + tokenize(l.slice(ind.length), kind);
+}
 /** troca de um trecho: linhas atuais riscadas em vermelho e as novas em verde, com duas linhas de contexto */
 function replaceSnippet(f: Finding, a: Analysis): HTMLElement {
   const r = f.replace!;
@@ -450,7 +455,7 @@ function replaceSnippet(f: Finding, a: Analysis): HTMLElement {
   const row = (cls: string, n: string, text: string, note?: string) => {
     const d = document.createElement('div');
     d.className = `ln ${cls}`;
-    d.innerHTML = `<span class="n">${n}</span><span class="m"></span><span class="t">${tokenize(text, kind)}${note ? `<span class="ghost-note${cls === 'removed' ? ' old' : ''}">${note}</span>` : ''}</span>`;
+    d.innerHTML = `<span class="n">${n}</span><span class="m"></span><span class="t">${cls === 'removed' ? indented(text, kind) : tokenize(text, kind)}${note ? `<span class="ghost-note${cls === 'removed' ? ' old' : ''}">${note}</span>` : ''}</span>`;
     return d;
   };
   for (let n = Math.max(1, r.from - 2); n < r.from; n++) box.append(plainRow(n, lines[n - 1], kind));
@@ -507,6 +512,15 @@ function sourceBlock(a: Analysis) {
     if (!arr.some((x) => x.text === g.text)) arr.push(g);
     ghostsAt.set(g.afterLine, arr);
   }
+  // trocas de trecho (ex.: refNFP -> refNFe): linhas atuais riscadas e as novas em verde logo depois
+  const removed = new Set<number>();
+  const replAfter = new Map<number, string[]>();
+  for (const f of a.findings) {
+    const r = showXml ? f.xmlReplace : f.replace;
+    if (!r) continue;
+    for (let n = r.from; n <= r.to; n++) removed.add(n);
+    if (!replAfter.has(r.to)) replAfter.set(r.to, r.lines);
+  }
   const lines = text.replace(/\n$/, '').split(/\r?\n/);
   const code = h('div', { class: 'code', id: 'codigo', tabindex: '0', 'aria-label': 'Conteúdo do arquivo' });
   const frag = document.createDocumentFragment();
@@ -523,7 +537,18 @@ function sourceBlock(a: Analysis) {
       row.classList.add('fill');
       row.querySelector('.t')!.insertAdjacentHTML('beforeend', '<span class="ghost-note">preencha aqui</span>');
     }
+    if (removed.has(n)) {
+      row.classList.add('removed');
+      row.querySelector('.t')!.innerHTML = indented(l, kind);
+      if (!removed.has(n - 1)) row.querySelector('.t')!.insertAdjacentHTML('beforeend', '<span class="ghost-note old">como está</span>');
+    }
     frag.append(row);
+    (replAfter.get(n) ?? []).forEach((t, k) => {
+      const nw = document.createElement('div');
+      nw.className = 'ln ghost';
+      nw.innerHTML = `<span class="n">+</span><span class="m"></span><span class="t">${tokenize(t, kind)}${k === 0 ? '<span class="ghost-note">como deve ficar</span>' : ''}</span>`;
+      frag.append(nw);
+    });
     (ghostsAt.get(n) ?? []).forEach((g, k) => frag.append(ghostRow(g, k === 0 ? `g${n}` : undefined)));
   });
   code.append(frag);

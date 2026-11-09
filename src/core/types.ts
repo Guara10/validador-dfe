@@ -84,9 +84,11 @@ export interface Finding {
   /** para TX2: as mesmas tags no XML montado */
   xmlGhosts?: Ghost[];
   /** a regra pede para trocar o grupo inteiro (o analyze acha as linhas no arquivo enviado) */
-  replaceGroup?: { tag: string; tx2: string[]; xml: string[] };
+  replaceGroup?: { tag: string; tx2: string[]; xml: string[]; xmlFrom?: number; xmlTo?: number };
   /** troca de um trecho do arquivo enviado: linhas from..to (inclusive) viram `lines` */
   replace?: Replace;
+  /** para TX2: a mesma troca no XML montado */
+  xmlReplace?: Replace;
 }
 
 export interface Replace {

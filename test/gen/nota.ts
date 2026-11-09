@@ -149,7 +149,7 @@ export function genNote(seed: number, opt: GenOptions = {}): GenNote {
     indFinal, indPres: '1', indIntermed: '0', procEmi: '0', verProc: 'GERADOR-TESTE 1.0',
   };
   // documento referenciado: devolução sempre referencia a nota original; nota normal às vezes
-  const refKind = fin === '4' ? 'refNFe' : opt.ref === 'none' ? undefined : opt.ref ?? (r.chance(0.2) ? r.pick(['refNFe', 'refNFP'] as const) : undefined);
+  const refKind = fin === '4' ? 'refNFe' : opt.ref === 'none' ? undefined : opt.ref ?? (r.chance(0.2) ? (r.pick(['refNFe', 'refNFP'] as const), 'refNFe') : undefined); // refNFP: vedado pela NT 2026.002, só quando pedido
   const origKey = (() => {
     const c = r.pick(['43', '41', '35']) + '2609' + cnpjDV(digits(r, 8) + '0001') + '55' + '001' + String(r.int(1, 999999)).padStart(9, '0') + '1' + String(r.int(10000000, 99999999));
     return c + dvChave(c);

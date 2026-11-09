@@ -100,8 +100,29 @@ export function runMocRules(nfe: XNode, ctx: RuleCtx): Finding[] {
     const n = select(d, 'prod/CNPJFab');
     if (n?.text && /^[0-9A-Z]{12}\d{2}$/i.test(n.text) && !cnpjOk(n.text)) add({ sev: 'erro', code: '489', title: `CNPJ do fabricante inválido (${item(d)})`, message: `${n.text} não fecha no dígito verificador.`, ...at(n), found: n.text });
   }
+  /* ---------- NT 2026.002: referência a NF de produtor, NF modelo 1/2 e cupom fiscal vedada ---------- */
+  // vigência: homologação 01/09/2026, produção 05/10/2026 (a data que vale é a da transmissão; usa-se o dhEmi)
+  const dhEmiTxt = g(ide, 'dhEmi');
+  const quando = dhEmiTxt && !isNaN(Date.parse(dhEmiTxt)) ? new Date(dhEmiTxt) : (ctx.now ?? new Date());
+  const vedadoDesde = new Date(tpAmb === '2' ? '2026-09-01T00:00:00-03:00' : '2026-10-05T00:00:00-03:00');
+  const nt2026002 = quando >= vedadoDesde;
   for (const r of childrenNamed(ide, 'NFref')) {
     const p = child(r, 'refNFP');
+    if (p && nt2026002) {
+      const nNFp = select(p, 'nNF')?.text, serieP = select(p, 'serie')?.text, modP = select(p, 'mod')?.text;
+      add({
+        sev: 'erro', code: '682', title: 'Referência a NF de produtor (refNFP) não é mais aceita',
+        message: `Desde a NT 2026.002 (${tpAmb === '2' ? 'homologação em 01/09/2026' : 'produção em 05/10/2026'}) a SEFAZ não aceita o grupo refNFP (NF de produtor ${modP === '01' ? 'avulsa' : 'modelo 4'}${nNFp ? `, nº ${nNFp}` : ''}${serieP ? ` série ${serieP}` : ''}). A nota do produtor tem que ser referenciada pela chave da NF-e dele (refNFe). No RS o talão modelo 4 está proibido desde 2026, então o produtor deve ter emitido NF-e (normalmente série 920 a 969 para CPF). A SEFAZ pode devolver 682 ("Proibido referenciar NF de Produtor") ou 225 apontando um campo do refNFP.`,
+        ...at(p),
+        fix: { text: 'Troque o bloco NREF do produtor pela chave da NF-e do produtor: no TX2, refNFe_BA02=<chave de 44 dígitos> dentro do INCLUIRPARTE=NREF ... SALVARPARTE=NREF. A chave está no DANFE ou no XML da nota do produtor.' },
+      });
+      continue;
+    }
+    const nf = child(r, 'refNF'), ecf = child(r, 'refECF');
+    if ((nf || ecf) && nt2026002) {
+      add({ sev: 'erro', title: nf ? 'Referência a NF modelo 1/2 (refNF) não é mais aceita' : 'Referência a cupom fiscal (refECF) não é mais aceita', message: `A NT 2026.002 vedou o referenciamento de ${nf ? 'NF modelo 1 e 2 (refNF)' : 'cupom fiscal (refECF)'} a partir de ${tpAmb === '2' ? '01/09/2026 em homologação' : '05/10/2026 em produção'}.`, ...at(nf ?? ecf), fix: { text: 'Remova a referência ou referencie um documento eletrônico pela chave (refNFe).' } });
+      continue;
+    }
     if (!p) continue;
     const c = child(p, 'CNPJ'), f = child(p, 'CPF');
     if (c?.text && /^\d{14}$/.test(c.text) && !cnpjOk(c.text)) add({ sev: 'aviso', code: '549', title: 'CNPJ da nota de produtor referenciada inválido', message: `${c.text} não fecha no dígito verificador.`, ...at(c), found: c.text });
@@ -122,6 +143,12 @@ export function runMocRules(nfe: XNode, ctx: RuleCtx): Finding[] {
     if (aa < 6 || aa > year2 || mm < 1 || mm > 12) prob.push(['524', `ano/mês de emissão ${v.slice(2, 6)} inválido`]);
     if (!['55', '65', '59'].includes(v.slice(20, 22))) prob.push(['679', `modelo ${v.slice(20, 22)} (precisa ser 55, 65 ou 59)`]);
     if (/^0+$/.test(v.slice(25, 34))) prob.push(['683', 'número da nota zerado']);
+    // BA02-35 (NT 2026.002 v1.11): saída que não é complementar nem devolução não referencia NFC-e (65) nem CF-e (59)
+    if (mod === '55' && tpNF === '1' && fin !== '2' && fin !== '4' && ['65', '59'].includes(v.slice(20, 22))) {
+      const desde = new Date(tpAmb === '2' ? '2026-09-01T00:00:00-03:00' : '2026-12-14T00:00:00-03:00');
+      const ja = quando >= desde;
+      add({ sev: ja ? 'erro' : 'aviso', code: '679', title: `NF-e de saída referenciando ${v.slice(20, 22) === '65' ? 'NFC-e' : 'CF-e SAT'}`, message: `Pela NT 2026.002 a NF-e de saída (que não seja complementar nem devolução) não pode referenciar NFC-e nem CF-e. ${ja ? 'A regra já está valendo' : 'A regra passa a valer em produção em 14/12/2026'}${tpAmb === '2' ? ' (em homologação desde 01/09/2026)' : ''}.`, ...at(k), found: v, fix: { text: 'Não referencie o cupom/NFC-e; a NF-e de entrega futura ou de simples faturamento segue as regras da UF.' } });
+    }
     for (const [code, what] of prob) add({ sev: 'aviso', code, title: 'Chave referenciada inconsistente', message: `A chave ${v} tem ${what}.`, ...at(k), found: v, fix: { text: 'Copie a chave de novo do XML ou do DANFE da nota original.' } });
     if (seenKeys.has(v)) add({ sev: 'aviso', code: '680', title: 'Chave referenciada repetida', message: `A chave ${v} foi referenciada mais de uma vez.`, ...at(k), found: v, fix: { text: 'Deixe só uma ocorrência.' } });
     seenKeys.set(v, k);

@@ -78,6 +78,7 @@ export const REJ_MOC: Record<string, string> = {
   '629': "Valor do Produto difere do produto Valor Unitário de Comercialização e Quantidade Comercial",
   '630': "Valor do Produto difere do produto Valor Unitário de Tributação e Quantidade Tributável",
   '679': "Chave de Acesso referenciada com Modelo inválido",
+  '682': "Proibido referenciar NF de Produtor", // NT 2026.002 (regra BA10-10)
   '680': "Chave de Acesso referenciada em duplicidade na NF-e",
   '683': "Chave de Acesso referenciada com Número inválido",
   '693': "Alíquota de ICMS superior à definida para a operação interestadual",

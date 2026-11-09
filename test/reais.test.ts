@@ -32,7 +32,8 @@ describe('leitura de TX2 igual ao componente de emissão', () => {
     const t = afterIde(TX2, 'INCLUIRPARTE=NREF\ncUF_BA11=43\nAAMM_BA12=2609\nCPF_BA14=11144477735\nIE_BA15=0011223344\nmod_BA16=04\nserie_BA17=0\nnNF_BA18=45\nSALVARPARTE=NREF')
       .replace('*******TOTAIS', 'CPF_G52_1=22255588846\nCNPJ_G51_1=44668811000130\n*******TOTAIS');
     const a = await run(t);
-    expect(errs(a)).toEqual([]);
+    // a única coisa apontada é a NT 2026.002 (refNFP vedado); a leitura do bloco está certa
+    expect(errs(a)).toEqual(['682 Referência a NF de produtor (refNFP) não é mais aceita']);
     expect(a.generatedXml!.replace(/\s+/g, '')).toContain('<NFref><refNFP><cUF>43</cUF>');
   });
   it('espaço no início/fim é removido (como o componente faz), com uma informação', async () => {
@@ -92,6 +93,28 @@ describe('segundo lote de notas reais (devolução da reforma, % e cartão)', ()
   it('arquivo vazio é apontado como vazio, não como XML malformado', async () => {
     const a = await run('');
     expect(a.findings[0].title).toBe('Arquivo vazio');
+  });
+});
+
+describe('NT 2026.002: referências vedadas', () => {
+  const nref = 'INCLUIRPARTE=NREF\ncUF_BA11=43\nAAMM_BA12=2611\nCPF_BA14=00059128062\nIE_BA15=1521071974\nmod_BA16=04\nserie_BA17=26\nnNF_BA18=71120001\nSALVARPARTE=NREF';
+  it('refNFP (NF de produtor) em nota de produção depois de 05/10/2026 é 682, apontando o bloco NREF', async () => {
+    const t = afterIde(TX2.replace('tpAmb_B24=2', 'tpAmb_B24=1'), nref);
+    const a = await run(t);
+    const f = a.findings.find((x) => x.code === '682')!;
+    expect(f.sev).toBe('erro');
+    expect(t.split(/\r?\n/)[f.line! - 1]).toBe('cUF_BA11=43');
+    expect(f.fix?.text).toMatch(/refNFe_BA02/);
+  });
+  it('refNFP antes da vigência continua aceito (notas antigas autorizadas)', async () => {
+    const t = afterIde(TX2, nref).replace(/dhEmi_B09=\S+/, 'dhEmi_B09=2026-08-20T10:00:00-03:00').replace(/dhSaiEnt_B10=\S+/, 'dhSaiEnt_B10=2026-08-20T10:00:00-03:00');
+    const a = await run(t);
+    expect(a.findings.some((f) => f.code === '682')).toBe(false);
+  });
+  it('a NF-e do produtor referenciada pela chave (refNFe) passa', async () => {
+    const t = afterIde(TX2, 'INCLUIRPARTE=NREF\nrefNFe_BA02_1=43261000052998224725559300000000041513322211\nSALVARPARTE=NREF');
+    const a = await run(t);
+    expect(a.findings.filter((f) => f.sev === 'erro').map((f) => f.title)).toEqual([]);
   });
 });
 

@@ -85,6 +85,7 @@ export async function analyzeXml(text: string, eng: Engine): Promise<Analysis[]>
       findings.push({ sev: 'info', origin: 'estrutura', title: 'XML já assinado', message: 'Qualquer correção feita neste arquivo invalida a assinatura digital. Use o validador para achar o problema, corrija no sistema e gere/assine a nota de novo.', line: child(nfe, 'Signature')!.fmtLine });
     }
     pointToGhost(findings, false);
+    resolveReplace(findings, formatted, 'xml');
     return {
       kind: 'xml' as const, source: formatted, findings: sortFindings(dedupe(findings)),
       summary: summarize(nfe, root.name === 'nfeProc' ? root : nfe),
@@ -140,6 +141,7 @@ export async function analyzeTx2(text: string, eng: Engine): Promise<Analysis[]>
       f.ghosts = t.length ? t : undefined;
     }
     pointToGhost(findings, true);
+    resolveReplace(findings, text, 'tx2');
     out.push({
       kind: 'tx2', source: text, generatedXml: xml,
       findings: sortFindings(dedupe(findings)),
@@ -169,4 +171,33 @@ function dedupe(f: Finding[]): Finding[] {
     seen.add(k);
     return true;
   });
+}
+
+/**
+ * Acha no arquivo enviado as linhas do grupo que a regra quer trocar (replaceGroup) e grava em `replace`.
+ * TX2: o conteúdo entre INCLUIRPARTE e SALVARPARTE (as duas linhas ficam). XML: de <tag> até </tag>.
+ */
+function resolveReplace(findings: Finding[], text: string, kind: 'xml' | 'tx2') {
+  const lines = text.replace(/\r?\n$/, '').split(/\r?\n/);
+  for (const f of findings) {
+    const g = f.replaceGroup;
+    if (!g || !f.line) continue;
+    const i = f.line - 1;
+    if (kind === 'tx2') {
+      // linhas vizinhas do mesmo grupo do leiaute (mesmas letras do ID: BA11, BA12... = refNFP)
+      const grp = (l?: string) => l?.trim().match(/^[A-Za-z0-9]+_([A-Z]+)\d/)?.[1];
+      const me = grp(lines[i]);
+      let a = i, b = i;
+      while (me && a > 0 && grp(lines[a - 1]) === me) a--;
+      while (me && b < lines.length - 1 && grp(lines[b + 1]) === me) b++;
+      f.replace = { from: a + 1, to: b + 1, lines: g.tx2 };
+    } else {
+      let a = i;
+      while (a > 0 && !lines[a].includes(`<${g.tag}>`)) a--;
+      let b = a;
+      while (b < lines.length - 1 && !lines[b].includes(`</${g.tag}>`)) b++;
+      const indent = lines[a].match(/^\s*/)![0];
+      f.replace = { from: a + 1, to: b + 1, lines: g.xml.map((l) => indent + l) };
+    }
+  }
 }

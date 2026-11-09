@@ -110,11 +110,17 @@ export function runMocRules(nfe: XNode, ctx: RuleCtx): Finding[] {
     const p = child(r, 'refNFP');
     if (p && nt2026002) {
       const nNFp = select(p, 'nNF')?.text, serieP = select(p, 'serie')?.text, modP = select(p, 'mod')?.text;
+      // começo da chave da NF-e do produtor: UF + AAMM + CPF/CNPJ (14) + modelo 55; o resto vem do DANFE dele
+      const docP = select(p, 'CNPJ')?.text ?? (select(p, 'CPF')?.text ? '000' + select(p, 'CPF')!.text : undefined);
+      const pre = `${select(p, 'cUF')?.text ?? ''}${select(p, 'AAMM')?.text ?? ''}${docP ?? ''}`;
+      const prefixo = /^\d{20}$/.test(pre) ? pre + '55' : undefined;
+      const chave = prefixo ? `${prefixo}______________________` : '<chave de 44 dígitos>';
       add({
         sev: 'erro', code: '682', title: 'Referência a NF de produtor (refNFP) não é mais aceita',
         message: `Desde a NT 2026.002 (${tpAmb === '2' ? 'homologação em 01/09/2026' : 'produção em 05/10/2026'}) a SEFAZ não aceita o grupo refNFP (NF de produtor ${modP === '01' ? 'avulsa' : 'modelo 4'}${nNFp ? `, nº ${nNFp}` : ''}${serieP ? ` série ${serieP}` : ''}). A nota do produtor tem que ser referenciada pela chave da NF-e dele (refNFe). No RS o talão modelo 4 está proibido desde 2026, então o produtor deve ter emitido NF-e (normalmente série 920 a 969 para CPF). A SEFAZ pode devolver 682 ("Proibido referenciar NF de Produtor") ou 225 apontando um campo do refNFP.`,
         ...at(p),
-        fix: { text: 'Troque o bloco NREF do produtor pela chave da NF-e do produtor: no TX2, refNFe_BA02=<chave de 44 dígitos> dentro do INCLUIRPARTE=NREF ... SALVARPARTE=NREF. A chave está no DANFE ou no XML da nota do produtor.' },
+        fix: { text: `Troque os campos da NF de produtor pela chave da NF-e do produtor (refNFe). A chave está no DANFE ou no XML da nota do produtor${prefixo ? `; ela começa com ${prefixo} (UF, mês de emissão, CPF/CNPJ do produtor e modelo 55), e os 22 dígitos que faltam (série, número, código e dígito) vêm do DANFE` : ''}.` },
+        replaceGroup: { tag: 'refNFP', tx2: [`refNFe_BA02=${chave}`], xml: [`<refNFe>${chave}</refNFe>`] },
       });
       continue;
     }

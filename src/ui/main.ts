@@ -340,7 +340,15 @@ function card(f: Finding, i: number, a: Analysis) {
           h('button', { class: 'btn small', type: 'button', onclick: () => copy(f.fix!.value!, 'Valor copiado') }, 'Copiar'),
         ) : null,
       ) : null,
-      canApply && !f.ghosts?.length ? h('div', { class: 'where' },
+      f.replace ? h('div', { class: 'where' },
+        h('div', { class: 'where-head' },
+          h('span', { class: 'label' }, a.kind === 'tx2' ? 'Como está e como deve ficar no TX2' : 'Como está e como deve ficar no XML'),
+          h('span', { class: 'actions' },
+            h('button', { class: 'btn small', type: 'button', onclick: () => copy(f.replace!.lines.map((l) => l.trim()).join('\n'), 'Trecho copiado') }, 'Copiar trecho novo'),
+            h('button', { class: 'btn small', type: 'button', onclick: () => focusLine(f.replace!.from) }, a.kind === 'tx2' ? 'Ver no TX2' : 'Ver no arquivo'))),
+        replaceSnippet(f, a),
+        /_{6,}/.test(f.replace.lines.join('')) ? h('div', { class: 'doc' }, 'Os traços (_) são os dígitos que faltam: copie a chave inteira do DANFE ou do XML da nota.') : null) : null,
+      canApply && !f.ghosts?.length && !f.replace ? h('div', { class: 'where' },
         h('div', { class: 'where-head' },
           h('span', { class: 'label' }, a.kind === 'tx2' ? 'Como fica no TX2' : 'Como fica no XML'),
           h('span', { class: 'actions' },
@@ -433,6 +441,24 @@ function ghostSnippet(f: Finding, a: Analysis): HTMLElement | null {
   return box;
 }
 /** Trecho do arquivo com a linha atual (riscada) e a linha corrigida. */
+/** troca de um trecho: linhas atuais riscadas em vermelho e as novas em verde, com duas linhas de contexto */
+function replaceSnippet(f: Finding, a: Analysis): HTMLElement {
+  const r = f.replace!;
+  const kind: 'xml' | 'tx2' = a.kind;
+  const lines = (S.text ?? a.source).replace(/\r?\n$/, '').split(/\r?\n/);
+  const box = h('div', { class: 'code snippet', 'aria-label': 'Trecho atual e trecho corrigido' });
+  const row = (cls: string, n: string, text: string, note?: string) => {
+    const d = document.createElement('div');
+    d.className = `ln ${cls}`;
+    d.innerHTML = `<span class="n">${n}</span><span class="m"></span><span class="t">${tokenize(text, kind)}${note ? `<span class="ghost-note${cls === 'removed' ? ' old' : ''}">${note}</span>` : ''}</span>`;
+    return d;
+  };
+  for (let n = Math.max(1, r.from - 2); n < r.from; n++) box.append(plainRow(n, lines[n - 1], kind));
+  for (let n = r.from; n <= r.to; n++) box.append(row('removed', String(n), lines[n - 1], n === r.from ? 'como está' : undefined));
+  r.lines.forEach((l, i) => box.append(row('ghost', '+', l, i === 0 ? 'como deve ficar' : undefined)));
+  for (let n = r.to + 1; n <= Math.min(lines.length, r.to + 2); n++) box.append(plainRow(n, lines[n - 1], kind));
+  return box;
+}
 function changeSnippet(f: Finding, a: Analysis): HTMLElement | null {
   const src = S.text ?? a.source;
   const fn = applyTarget(f, a);

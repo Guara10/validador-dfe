@@ -104,7 +104,21 @@ describe('NT 2026.002: referências vedadas', () => {
     const f = a.findings.find((x) => x.code === '682')!;
     expect(f.sev).toBe('erro');
     expect(t.split(/\r?\n/)[f.line! - 1]).toBe('cUF_BA11=43');
-    expect(f.fix?.text).toMatch(/refNFe_BA02/);
+    // mostra o trecho atual (o bloco inteiro do produtor) e como deve ficar, com o começo da chave
+    const L = t.split(/\r?\n/);
+    expect(L[f.replace!.from - 2]).toBe('INCLUIRPARTE=NREF');
+    expect(L[f.replace!.to]).toBe('SALVARPARTE=NREF');
+    expect(f.replace!.lines).toEqual(['refNFe_BA02=4326110000005912806255______________________']);
+  });
+  it('no XML a troca é do grupo <refNFP> pelo <refNFe>', async () => {
+    const t = afterIde(TX2.replace('tpAmb_B24=2', 'tpAmb_B24=1'), nref);
+    const x = (await run(t)).generatedXml!;
+    const a = await run(x);
+    const f = a.findings.find((y) => y.code === '682')!;
+    const L = a.source.split(/\r?\n/);
+    expect(L[f.replace!.from - 1].trim()).toBe('<refNFP>');
+    expect(L[f.replace!.to - 1].trim()).toBe('</refNFP>');
+    expect(f.replace!.lines[0].trim()).toMatch(/^<refNFe>4326110000005912806255_+<\/refNFe>$/);
   });
   it('refNFP antes da vigência continua aceito (notas antigas autorizadas)', async () => {
     const t = afterIde(TX2, nref).replace(/dhEmi_B09=\S+/, 'dhEmi_B09=2026-08-20T10:00:00-03:00').replace(/dhSaiEnt_B10=\S+/, 'dhSaiEnt_B10=2026-08-20T10:00:00-03:00');

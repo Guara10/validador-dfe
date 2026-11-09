@@ -70,7 +70,7 @@ describe('fuso horário', () => {
 
 describe('falsos positivos em operações comuns', () => {
   it('exportação com não contribuinte e indFinal=0 não dá 696', async () => {
-    const a = await run(mk([['<idDest>1</idDest>', '<idDest>3</idDest>'], ['<indIEDest>1</indIEDest><IE>0987654321</IE>', '<indIEDest>9</indIEDest>']]));
+    const a = await run(mk([['<idDest>1</idDest>', '<idDest>3</idDest>'], ['<indIEDest>1</indIEDest><IE>0987654322</IE>', '<indIEDest>9</indIEDest>']]));
     expect(codes(a)).not.toContain('696');
   });
   it('consumidor final de outra UF com idDest=1 não dá 773', async () => {

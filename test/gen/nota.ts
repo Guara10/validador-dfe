@@ -5,6 +5,7 @@
  * XML e em TX2 de forma independente do leitor de TX2 do validador. O XML gerado
  * é validado pelo XSD oficial nos testes, o que também confere o próprio gerador.
  */
+import { ieOk } from '../../src/core/rules/moc';
 import { nfeDict } from '../../src/core/engine-data';
 import { dvChave } from '../../src/core/rules/nfe';
 
@@ -102,6 +103,19 @@ function cpfDV(base9: string): string {
   const d1 = calc(base9);
   return base9 + d1 + calc(base9 + d1);
 }
+/** IE com dígito verificador válido para a UF (a partir de dígitos aleatórios; sem consumir mais do gerador) */
+function ieFor(uf: string, base: string): string {
+  const len = uf === 'SC' ? 9 : uf === 'SP' ? 12 : 10;
+  const b = (base + base).slice(0, len);
+  const pos = uf === 'SP' ? [8, 11] : uf === 'PR' ? [8, 9] : [len - 1];
+  for (let k = 0; k < 10 ** pos.length; k++) {
+    const t = [...b];
+    String(k).padStart(pos.length, '0').split('').forEach((c, i) => (t[pos[i]] = c));
+    const ie = t.join('');
+    if (ieOk(uf, ie) !== false) return ie;
+  }
+  return b;
+}
 /** em homologação (tpAmb=2) a SEFAZ exige este nome no destinatário (rejeição 598) */
 export const HOMOLOG = 'NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL';
 const digits = (r: R, n: number) => Array.from({ length: n }, () => r.int(0, 9)).join('');
@@ -160,11 +174,11 @@ export function genNote(seed: number, opt: GenOptions = {}): GenNote {
   const emit: MGroup = {
     CNPJ: cnpjEmit, xNome: 'EMPRESA TESTE ' + digits(r, 3) + ' LTDA',
     enderEmit: { xLgr: 'RUA DO COMERCIO', nro: String(r.int(1, 9999)), xBairro: 'CENTRO', cMun: E.mun, xMun: E.xMun, UF: E.uf, CEP: E.cep, cPais: '1058', xPais: 'BRASIL', fone: '55' + digits(r, 8) },
-    IE: digits(r, 10), CRT: crt,
+    IE: ieFor(E.uf, digits(r, 10)), CRT: crt,
   };
   const dest: MGroup = pf
     ? { CPF: cpfDV(digits(r, 9)), xNome: HOMOLOG, enderDest: { xLgr: 'RUA A', nro: '10', xBairro: 'CENTRO', cMun: D.mun, xMun: D.xMun, UF: D.uf, CEP: D.cep, cPais: '1058', xPais: 'BRASIL' }, indIEDest: '9' }
-    : { CNPJ: cnpjDV(digits(r, 8) + '0001'), xNome: (digits(r, 3), HOMOLOG), enderDest: { xLgr: 'AV BRASIL', nro: String(r.int(1, 999)), xBairro: 'INDUSTRIAL', cMun: D.mun, xMun: D.xMun, UF: D.uf, CEP: D.cep, cPais: '1058', xPais: 'BRASIL' }, indIEDest: '1', IE: digits(r, 10) };
+    : { CNPJ: cnpjDV(digits(r, 8) + '0001'), xNome: (digits(r, 3), HOMOLOG), enderDest: { xLgr: 'AV BRASIL', nro: String(r.int(1, 999)), xBairro: 'INDUSTRIAL', cMun: D.mun, xMun: D.xMun, UF: D.uf, CEP: D.cep, cPais: '1058', xPais: 'BRASIL' }, indIEDest: '1', IE: ieFor(D.uf, digits(r, 10)) };
 
   const cstPool = crt === '1' ? (pf ? ['102', '500'] : ['102', '101', '500']) : pf ? ['00', '20', '40', '60'] : fin === '4' ? ['00', '20', '40'] : ['00', '20', '10', '40', '51', '60'];
   const dets: MGroup[] = [];

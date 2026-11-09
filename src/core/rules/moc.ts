@@ -48,6 +48,40 @@ export function gtinOk(v: string): boolean {
   return (10 - (sum % 10)) % 10 === +v.slice(-1);
 }
 
+/**
+ * Dígito verificador da inscrição estadual (C17-20 / E17-50). Só UFs com algoritmo conferido em notas reais;
+ * para as outras devolve undefined (não confere).
+ */
+export function ieOk(uf: string, ie: string): boolean | undefined {
+  const d = ie.replace(/\D/g, '');
+  if (ie.toUpperCase() === 'ISENTO') return undefined;
+  const mod11 = (digs: string, pesos: number[]) => { const r = [...digs].reduce((a, c, i) => a + +c * pesos[i], 0) % 11; return r < 2 ? 0 : 11 - r; };
+  switch (uf) {
+    case 'RS': { // 10 dígitos, pesos 2,9,8,7,6,5,4,3,2
+      if (d.length !== 10) return false;
+      const r = [...d.slice(0, 9)].reduce((a, c, i) => a + +c * [2, 9, 8, 7, 6, 5, 4, 3, 2][i], 0) % 11;
+      const dv = 11 - r >= 10 ? 0 : 11 - r;
+      return dv === +d[9];
+    }
+    case 'SC': // 9 dígitos
+      return d.length === 9 && mod11(d.slice(0, 8), [9, 8, 7, 6, 5, 4, 3, 2]) === +d[8];
+    case 'PR': { // 10 dígitos, dois DVs
+      if (d.length !== 10) return false;
+      const d1 = mod11(d.slice(0, 8), [3, 2, 7, 6, 5, 4, 3, 2]);
+      return d1 === +d[8] && mod11(d.slice(0, 9), [4, 3, 2, 7, 6, 5, 4, 3, 2]) === +d[9];
+    }
+    case 'SP': { // 12 dígitos (indústria e comércio); produtor rural (P...) não confere
+      if (/^P/i.test(ie)) return undefined;
+      if (d.length !== 12) return false;
+      const a = ([...d.slice(0, 8)].reduce((s, c, i) => s + +c * [1, 3, 4, 5, 6, 7, 8, 10][i], 0) % 11) % 10;
+      const b = ([...d.slice(0, 11)].reduce((s, c, i) => s + +c * [3, 2, 10, 9, 8, 7, 6, 5, 4, 3, 2][i], 0) % 11) % 10;
+      return a === +d[8] && b === +d[11];
+    }
+    default:
+      return undefined;
+  }
+}
+
 const num = (n: XNode | undefined) => (n?.text !== undefined && /^-?\d+(\.\d+)?$/.test(n.text.trim()) ? Number(n.text) : undefined);
 const SUL_SUDESTE = new Set(['RS', 'SC', 'PR', 'SP', 'RJ', 'MG']);
 
@@ -126,7 +160,7 @@ export function runMocRules(nfe: XNode, ctx: RuleCtx): Finding[] {
     }
     const nf = child(r, 'refNF'), ecf = child(r, 'refECF');
     if ((nf || ecf) && nt2026002) {
-      add({ sev: 'erro', title: nf ? 'Referência a NF modelo 1/2 (refNF) não é mais aceita' : 'Referência a cupom fiscal (refECF) não é mais aceita', message: `A NT 2026.002 vedou o referenciamento de ${nf ? 'NF modelo 1 e 2 (refNF)' : 'cupom fiscal (refECF)'} a partir de ${tpAmb === '2' ? '01/09/2026 em homologação' : '05/10/2026 em produção'}.`, ...at(nf ?? ecf), fix: { text: 'Remova a referência ou referencie um documento eletrônico pela chave (refNFe).' } });
+      add({ sev: 'erro', code: nf ? '681' : '924', title: nf ? 'Referência a NF modelo 1/2 (refNF) não é mais aceita' : 'Referência a cupom fiscal (refECF) não é mais aceita', message: `A NT 2026.002 vedou o referenciamento de ${nf ? 'NF modelo 1 e 2 (refNF)' : 'cupom fiscal (refECF)'} a partir de ${tpAmb === '2' ? '01/09/2026 em homologação' : '05/10/2026 em produção'}.`, ...at(nf ?? ecf), fix: { text: 'Remova a referência ou referencie um documento eletrônico pela chave (refNFe).' } });
       continue;
     }
     if (!p) continue;
@@ -167,8 +201,17 @@ export function runMocRules(nfe: XNode, ctx: RuleCtx): Finding[] {
   }
   // I08-184 / I08-190: CFOP de cupom fiscal ou exportação indireta sem referência
   if (!refs.length && mod === '55') {
-    const d = dets.find((x) => ['5929', '6929', '3503', '7501'].includes(select(x, 'prod/CFOP')?.text ?? ''));
+    // a NT 2026.002 removeu a I08-184 (5.929/6.929) junto com a vedação do refECF; fica a I08-190 (exportação indireta)
+    const d = dets.find((x) => (nt2026002 ? ['3503', '7501'] : ['5929', '6929', '3503', '7501']).includes(select(x, 'prod/CFOP')?.text ?? ''));
     if (d) add({ sev: 'erro', code: '701', title: `CFOP ${select(d, 'prod/CFOP')!.text} sem documento referenciado`, message: 'Lançamento relativo a cupom fiscal (5.929/6.929) ou exportação indireta (3.503/7.501) precisa referenciar o documento de origem (NFref).', ...at(select(d, 'prod/CFOP')), fix: { text: 'Inclua a referência ao cupom ou à nota de origem.' } });
+  }
+
+  /* ---------- inscrição estadual (C17-20, E17-50) ---------- */
+  for (const [grp, ufT, code, quem] of [[emit, ufEmit, '209', 'do emitente'], [dest, ufDest, '210', 'do destinatário']] as const) {
+    const n = child(grp, 'IE');
+    if (!n?.text || !ufT) continue;
+    const ok = ieOk(ufT, n.text.trim());
+    if (ok === false) add({ sev: 'erro', code, title: `IE ${quem} inválida para ${ufT}`, message: `A inscrição estadual ${n.text} não fecha no tamanho ou no dígito verificador de ${ufT}. Normalmente é erro de digitação no cadastro${code === '210' ? ' do cliente' : ' da empresa'}.`, ...at(n), found: n.text, fix: { text: `Corrija a IE no cadastro${code === '210' ? ' do cliente' : ''} (confira no Sintegra ou no cartão do CNPJ).` } });
   }
 
   /* ---------- identificação (B) ---------- */
@@ -354,5 +397,130 @@ export function runMocRules(nfe: XNode, ctx: RuleCtx): Finding[] {
     const t = child(p, 'tPag'), v = child(p, 'vPag');
     if (t?.text === '90' && (num(v) ?? 0) !== 0) add({ sev: 'aviso', code: '904', title: 'Valor de pagamento com tPag=90 (sem pagamento)', message: `Sem pagamento (tPag=90) o vPag tem que ser 0.00; veio ${v!.text}.`, ...at(v), found: v!.text, fix: { text: 'Valor exigido para tPag=90.', value: '0.00' } });
   }
+
+  /* ---------- NT 2025.002 (RTC): alíquotas de IBS/CBS do período de teste ---------- */
+  // UB18-10 (1026), UB37-10 (1036), UB56-10 (1037): 2025-2026 → IBS UF 0,1%, IBS Mun 0%, CBS 0,9%; 2027-2028 → IBS UF 0,05%, IBS Mun 0,05%
+  const ano = quando.getFullYear();
+  const tpCred = g(ide, 'tpNFCredito');
+  const semAliqIBS = fin === '4' || ['03', '04', '06'].includes(tpCred ?? '');
+  const ALIQ: Record<number, { uf: number; mun: number; cbs?: number }> = { 2025: { uf: 0.1, mun: 0, cbs: 0.9 }, 2026: { uf: 0.1, mun: 0, cbs: 0.9 }, 2027: { uf: 0.05, mun: 0.05 }, 2028: { uf: 0.05, mun: 0.05 } };
+  const vig = ALIQ[ano];
+  if (vig) for (const d of dets) {
+    const gI = select(d, 'imposto/IBSCBS/gIBSCBS');
+    if (!gI || child(gI, 'gTribRegular')) continue; // tributação regular: alíquotas zeradas pela tabela do cClassTrib
+    const chk = (path: string, esperado: number | undefined, code: string, nome: string, pula: boolean) => {
+      const n = select(gI, path);
+      const v = num(n);
+      if (pula || esperado === undefined || v === undefined || Math.abs(v - esperado) < 0.00005) return;
+      // UB56-10 exceção 3: CBS zero dentro de área incentivada (ZFM/ALC) com o mesmo NCM permitido
+      if (code === '1037' && v === 0) { add({ sev: 'aviso', code, title: `Alíquota da CBS zerada (${item(d)})`, message: `Em ${ano} a CBS é ${esperado.toFixed(2)}%. Zero só é aceito em operação dentro da mesma área incentivada (ZFM ou ALC) e com NCM fora das exceções (armas, fumo, bebidas, automóveis, perfumaria).`, ...at(n), found: n!.text, fix: { text: `Se não é operação em área incentivada, use ${esperado.toFixed(4)}.` } }); return; }
+      add({ sev: 'erro', code, title: `Alíquota de ${nome} inválida para ${ano} (${item(d)})`, message: `Para documentos emitidos em ${ano} a alíquota de ${nome} é ${esperado.toFixed(2)}% (LC 214/2025, período de teste); veio ${v}%.`, ...at(n), found: n!.text, expected: esperado.toFixed(4), fix: { text: `Alíquota fixa de ${nome} em ${ano}. Confira o cadastro de tributação do IBS/CBS; os valores do item e os totais mudam junto.`, value: esperado.toFixed(4) } });
+    };
+    chk('gIBSUF/pIBSUF', vig.uf, '1026', 'IBS da UF', semAliqIBS);
+    chk('gIBSMun/pIBSMun', vig.mun, '1036', 'IBS do município', semAliqIBS);
+    chk('gCBS/pCBS', vig.cbs, '1037', 'CBS', tpCred === '04');
+  }
+
+  /* ---------- NT 2023.003: CFOP e CST/CSOSN aceitos na NFC-e ---------- */
+  if (isNFCe) {
+    const CFOP_NFCE = ['5101', '5102', '5103', '5104', '5115', '5405', '5656', '5667', '5933'];
+    const CFOP_CST = ['5101', '5102', '5103', '5104', '5115'];
+    for (const d of dets) {
+      const cN = select(d, 'prod/CFOP'), cfop = cN?.text ?? '';
+      const gI = icms(d);
+      const cst = g(gI, 'CST'), csosn = g(gI, 'CSOSN');
+      // observações: RS e ES aceitam 5.949 com CST 90/CSOSN 900; SP e AM com CST 40/CSOSN 900; CE aceita 5.403/5.405 com CST 90
+      const exUF = (cfop === '5949' && ((['RS', 'ES'].includes(ufEmit ?? '') && (cst === '90' || csosn === '900')) || (['SP', 'AM'].includes(ufEmit ?? '') && (cst === '40' || csosn === '900'))))
+        || (ufEmit === 'CE' && ['5403', '5405'].includes(cfop) && cst === '90');
+      if (cfop && !CFOP_NFCE.includes(cfop) && !exUF) add({ sev: 'erro', code: '725', title: `CFOP ${cfop} não aceito na NFC-e (${item(d)})`, message: `A NFC-e só aceita os CFOP ${CFOP_NFCE.map((c) => c[0] + '.' + c.slice(1)).join(', ')}${['RS', 'ES', 'SP', 'AM'].includes(ufEmit ?? '') ? ` e, em ${ufEmit}, 5.949 com ${['RS', 'ES'].includes(ufEmit!) ? 'CST 90' : 'CST 40'} ou CSOSN 900` : ''}.`, ...at(cN), found: cfop, fix: { text: 'Corrija o CFOP da natureza de operação ou emita NF-e (modelo 55).' } });
+      if (cst && ['00', '20', '40', '41', '90'].includes(cst) && !CFOP_CST.includes(cfop) && !exUF && CFOP_NFCE.includes(cfop)) add({ sev: 'erro', code: '382', title: `CFOP ${cfop} não permitido para o CST ${cst} na NFC-e (${item(d)})`, message: `Na NFC-e, CST 00, 20, 40, 41 e 90 só com CFOP 5.101, 5.102, 5.103, 5.104 ou 5.115.`, ...at(cN), found: cfop, fix: { text: 'Confira o CFOP ou o CST do produto (ex.: 5.405 é para CST 60).' } });
+      if (csosn && ['102', '103', '300', '400', '900'].includes(csosn) && !CFOP_CST.includes(cfop) && !exUF && CFOP_NFCE.includes(cfop)) add({ sev: 'erro', code: '386', title: `CFOP ${cfop} não permitido para o CSOSN ${csosn} na NFC-e (${item(d)})`, message: `Na NFC-e, CSOSN 102, 103, 300, 400 e 900 só com CFOP 5.101, 5.102, 5.103, 5.104 ou 5.115.`, ...at(cN), found: cfop, fix: { text: 'Confira o CFOP ou o CSOSN do produto (ex.: 5.405 é para CSOSN 500).' } });
+    }
+  }
+
+  /* ---------- NT 2026.007: emitente sem IE (contribuinte exclusivo do IBS/CBS) ---------- */
+  if (emit && !child(emit, 'IE')) {
+    const desde007 = new Date(tpAmb === '2' ? '2026-10-26T00:00:00-03:00' : '2026-11-16T00:00:00-03:00');
+    if (quando < desde007) add({ sev: 'erro', code: '225', title: 'IE do emitente não informada', message: `A emissão sem IE (contribuinte exclusivo do IBS/CBS, NT 2026.007) só vale a partir de ${tpAmb === '2' ? '26/10/2026 em homologação' : '16/11/2026 em produção'}. Antes disso a tag IE do emitente é obrigatória no schema.`, ...at(emit), fix: { text: 'Informe a IE do emitente (no TX2, IE_C17).' } });
+    else {
+      const regra: [boolean, string, string, XNode | undefined][] = [
+        [isNFCe, '156', 'NFC-e não pode ser emitida por contribuinte exclusivo do IBS/CBS (sem IE)', ide],
+        [!!child(emit, 'IEST'), '158', 'Emitente sem IE não pode informar IEST', child(emit, 'IEST')],
+        [!!child(emit, 'CPF'), '157', 'Emitente sem IE tem que ser identificado por CNPJ', child(emit, 'CPF')],
+      ];
+      for (const [c, code, title, n] of regra) if (c) add({ sev: 'erro', code, title, message: `${title} (NT 2026.007).`, ...at(n) });
+      const exc = fin === '4' || tpCred === '03';
+      for (const d of dets) {
+        if (!exc && (select(d, 'imposto/ICMS') || select(d, 'imposto/ICMSUFDest'))) add({ sev: 'erro', code: '161', title: `ICMS informado por emitente sem IE (${item(d)})`, message: 'Contribuinte exclusivo do IBS/CBS (sem IE) não informa ICMS nem ICMSUFDest, exceto em devolução ou nota de crédito de retorno por recusa total.', ...at(select(d, 'imposto/ICMS') ?? select(d, 'imposto/ICMSUFDest')), fix: { text: 'Remova o grupo de ICMS ou informe a IE do emitente, se ele for contribuinte do ICMS.' } });
+        if (!select(d, 'imposto/IBSCBS')) add({ sev: 'erro', code: '162', title: `Falta o grupo IBS/CBS (emitente sem IE) (${item(d)})`, message: 'Para contribuinte exclusivo do IBS/CBS o grupo IBSCBS é obrigatório em todos os itens.', ...at(select(d, 'imposto')), fix: { text: 'Gere o grupo IBSCBS no item.' } });
+      }
+    }
+  }
+
+  /* ---------- NT 2026.009: CFOP de nota de crédito por retorno (recusa) ---------- */
+  if (mod === '55' && fin === '5' && ['03', '06'].includes(tpCred ?? '')) {
+    for (const d of dets) {
+      const cN = select(d, 'prod/CFOP'), cfop = cN?.text ?? '';
+      if (/^[1-35-7](10[1-9]|11[0-9]|12[0-6])$/.test(cfop)) add({ sev: 'aviso', code: '327', title: `CFOP de venda/compra em nota de crédito por recusa (${item(d)})`, message: `Nota de crédito tipo ${tpCred} (retorno por recusa ${tpCred === '03' ? 'total' : 'parcial'}) só aceita CFOP de devolução ou retorno de mercadoria (NT 2026.009).`, ...at(cN), found: cfop, fix: { text: 'Use o CFOP de devolução/retorno correspondente.' } });
+    }
+  }
+
+  /* ---------- NT 2024.003: produtos agropecuários (agrotóxico e guia de trânsito) ---------- */
+  const agro = child(inf, 'agropecuario');
+  const defensivos = childrenNamed(agro, 'defensivo');
+  const guias = childrenNamed(agro, 'guiaTransito');
+  if (mod === '55') {
+    const BIO = new Set(['38085929', '38086100', '38086290', '38086990', '38089191', '38089192', '38089193', '38089194', '38089196', '38089197', '38089199', '38089294', '38089299', '38089329', '38089333', '38089359', '38089991', '38089993', '38089995', '38089996', '38089999', '38086210']);
+    const ncmAgrotox = (ncm: string) => /^(38085200|3808592\d|38086\d{3}|3808919\d|38089220|3808929\d|3808932\d|3808933\d|3808935\d|38089920|3808999\d)$/.test(ncm);
+    // ZF02-10 (835) não vale para biológicos e saneantes; ZF02-20 (309) usa a lista inteira
+    const isAgrotox = (ncm: string) => ncmAgrotox(ncm) && !BIO.has(ncm);
+    const excCfop = (c: string) => /^[1256](151|152|155|156|922)$/.test(c) || /^[1256](90[2-79]|91[3-9]|92[15]|93[4])$/.test(c);
+    const agrotox = dets.filter((d) => isAgrotox(select(d, 'prod/NCM')?.text ?? ''));
+    const exigem = agrotox.filter((d) => !excCfop(select(d, 'prod/CFOP')?.text ?? ''));
+    if (fin === '1' && indFinal === '1' && exigem.length && !defensivos.length) add({ sev: 'aviso', code: '835', title: `Agrotóxico sem receituário (${item(exigem[0])})`, message: `O NCM ${select(exigem[0], 'prod/NCM')!.text} é de defensivo agrícola e a venda é para consumidor final, mas a nota não tem o grupo agropecuario/defensivo (número do receituário e CPF do responsável técnico). A regra é a critério da UF (NT 2024.003).`, ...at(select(exigem[0], 'prod/NCM')), fix: { text: 'Informe o número do receituário (nReceituario) e o CPF do responsável técnico (CPFRespTec) no grupo agropecuario.' } });
+    if (defensivos.length && !dets.some((d) => ncmAgrotox(select(d, 'prod/NCM')?.text ?? ''))) add({ sev: 'aviso', code: '309', title: 'Receituário de agrotóxico sem item agrotóxico', message: 'A nota tem o grupo agropecuario/defensivo, mas nenhum item tem NCM de defensivo agrícola (3808...). A regra é a critério da UF (NT 2024.003).', ...at(defensivos[0]), fix: { text: 'Remova o grupo defensivo ou confira o NCM dos produtos.' } });
+    for (const df of defensivos) {
+      const c = child(df, 'CPFRespTec');
+      if (c?.text && /^\d{11}$/.test(c.text) && !cpfOk(c.text)) add({ sev: 'erro', code: '308', title: 'CPF do responsável técnico do receituário inválido', message: `${c.text} não fecha no dígito verificador.`, ...at(c), found: c.text, fix: { text: 'Corrija o CPF do agrônomo/responsável técnico que assinou o receituário.' } });
+    }
+    // ZF05-10: guia de trânsito animal para gado bovino, ativa em BA, GO, MA e MT desde 01/10/2025
+    const temGTA = guias.some((gt) => ['01', '02', '03'].includes(g(gt, 'tpGuia') ?? ''));
+    const bovino = dets.find((d) => /^0102/.test(select(d, 'prod/NCM')?.text ?? '') && !/^[1-7](105|106|111|112|113|114|115|155|156|907|949|454|922)$/.test(select(d, 'prod/CFOP')?.text ?? ''));
+    if (fin === '1' && bovino && !temGTA && ['BA', 'GO', 'MA', 'MT'].includes(ufEmit ?? '')) add({ sev: 'erro', code: '836', title: `Gado bovino sem Guia de Trânsito Animal (${item(bovino)})`, message: `Em ${ufEmit} a nota com gado bovino (NCM 0102) exige a GTA no grupo agropecuario/guiaTransito (tpGuia 01, 02 ou 03).`, ...at(select(bovino, 'prod/NCM')), fix: { text: 'Informe a guia de trânsito (tipo, UF, série e número).' } });
+    const animal = dets.some((d) => /^(01|0301)/.test(select(d, 'prod/NCM')?.text ?? ''));
+    if (temGTA && !animal) add({ sev: 'aviso', code: '310', title: 'Guia de Trânsito Animal sem animal vivo na nota', message: 'Nenhum item tem NCM de animal vivo (01... ou 0301...) e foi informada GTA. A regra é a critério da UF.', ...at(guias[0]) });
+    const temGTV = guias.some((gt) => ['04', '05', '06'].includes(g(gt, 'tpGuia') ?? ''));
+    const vegetal = dets.some((d) => /^(06|07|08|12)/.test(select(d, 'prod/NCM')?.text ?? ''));
+    if (temGTV && !vegetal) add({ sev: 'aviso', code: '312', title: 'Guia de Trânsito Vegetal sem produto vegetal na nota', message: 'Nenhum item tem NCM de produto vegetal (06, 07, 08 ou 12...) e foi informada guia vegetal. A regra é a critério da UF.', ...at(guias[0]) });
+  }
+
+  /* ---------- série x tipo de emitente (C02-30, C02a-10; faixas da NT 2026.001) ---------- */
+  const serieN = num(child(ide, 'serie'));
+  if (serieN !== undefined) {
+    if (child(emit, 'CNPJ') && !((serieN >= 0 && serieN <= 909) || (serieN >= 980 && serieN <= 989))) add({ sev: 'erro', code: '503', title: 'Série incompatível com emitente CNPJ', message: `Série ${serieN}: emitente com CNPJ usa as séries 0 a 909 (ou 980 a 989). As séries 890-899 e 910-979 são de emitente CPF/avulsa.`, ...at(child(ide, 'serie')), found: child(ide, 'serie')!.text, fix: { text: 'Confira a série configurada para a empresa.' } });
+    if (child(emit, 'CPF') && tpEmis !== '3' && !((serieN >= 890 && serieN <= 899) || (serieN >= 910 && serieN <= 979))) add({ sev: 'erro', code: '495', title: 'Série incompatível com emitente CPF', message: `Série ${serieN}: emitente pessoa física (produtor rural) usa as séries 890-899 ou 910-979.`, ...at(child(ide, 'serie')), found: child(ide, 'serie')!.text, fix: { text: 'Confira a série configurada para o produtor.' } });
+  }
+
+  /* ---------- NT 2026.002: I08-180 e W16-40 ---------- */
+  if (mod === '55') {
+    const d929 = dets.find((x) => ['5929', '6929'].includes(select(x, 'prod/CFOP')?.text ?? ''));
+    const kNFCe = refs.map((r) => child(r, 'refNFe')).find((k) => k?.text?.slice(20, 22) === '65');
+    if (d929 && kNFCe) {
+      const ja = quando >= new Date(tpAmb === '2' ? '2026-09-01T00:00:00-03:00' : '2026-12-14T00:00:00-03:00');
+      add({ sev: ja ? 'erro' : 'aviso', code: '375', title: `CFOP ${select(d929, 'prod/CFOP')!.text} referenciando NFC-e`, message: `NF-e de lançamento relativo a cupom fiscal (5.929/6.929) não pode referenciar NFC-e (NT 2026.002, I08-180). ${ja ? 'A regra já está valendo.' : 'Em produção a regra vale a partir de 14/12/2026.'}`, ...at(kNFCe), found: kNFCe!.text });
+    }
+  }
+  if (isNFCe || tpImp === '6') {
+    const vNFt = num(select(inf, 'total/ICMSTot/vNF'));
+    const temId = !!(child(dest, 'CNPJ') || child(dest, 'CPF') || child(dest, 'idEstrangeiro'));
+    if (vNFt !== undefined && vNFt > 10000 && !temId) add({ sev: 'aviso', code: '750', title: `${isNFCe ? 'NFC-e' : 'DANFE Simplificado Tipo 2'} acima de R$ 10.000,00 sem identificar o destinatário`, message: `Total de R$ ${vNFt.toFixed(2)} sem CPF/CNPJ do destinatário. O limite padrão é R$ 10.000,00, mas cada UF pode definir outro (NT 2026.002, W16-40).`, ...at(select(inf, 'total/ICMSTot/vNF')), fix: { text: 'Informe o CPF ou CNPJ do consumidor (grupo dest).' } });
+  }
+
+  /* ---------- NT 2026.006: vinculação com a transação de pagamento ---------- */
+  for (const gp of childrenNamed(child(inf, 'gPgtoVinc'), 'gPgto')) {
+    const c = child(gp, 'CNPJReceb');
+    if (c?.text && /^[0-9A-Z]{12}\d{2}$/i.test(c.text) && !cnpjOk(c.text)) add({ sev: 'erro', code: '1274', title: 'CNPJ do recebedor do pagamento inválido', message: `${c.text} não fecha no dígito verificador.`, ...at(c), found: c.text });
+  }
+
   return out;
 }

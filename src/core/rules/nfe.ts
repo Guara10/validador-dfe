@@ -565,27 +565,32 @@ export function runNfeRules(nfe: XNode, ctx: RuleCtx): Finding[] {
     const gI = select(ibs, 'gIBSCBS');
     if (gI) {
       const b = num(child(gI, 'vBC'));
-      const esfera = (grpName: string, pTag: string, vTag: string, nome: string) => {
+      // NT 2025.002 (UB35-10, UB54-10, UB67-10): v = vBC × alíquota (efetiva, se houver redução) − vDif − vDevTrib, tolerância 0,01
+      const pRedutor = num(select(inf, 'ide/gCompraGov/pRedutor'));
+      const esfera = (grpName: string, pTag: string, vTag: string, nome: string, codeV: string, codeEf: string) => {
         const gr = child(gI, grpName);
         if (!gr || b === undefined) return undefined;
-        if (child(gr, 'gDif') || child(gr, 'gDevTrib')) return gr; // com diferimento/devolução a conta muda: não confere
         const red = child(gr, 'gRed');
         const aliq = red ? num(child(red, 'pAliqEfet')) : num(child(gr, pTag));
-        if (aliq !== undefined) check({ node: child(gr, vTag), expected: (b * aliq) / 100, tol: 0.01, sev: 'aviso', title: `${vTag} diferente de vBC × alíquota${red ? ' efetiva' : ''} (${lbl})`, how: `${fmt2(b)} × ${pct(aliq)} = ${fmt2(r2((b * aliq) / 100))}` });
+        const vDif = num(select(gr, 'gDif/vDif')) ?? 0, vDev = num(select(gr, 'gDevTrib/vDevTrib')) ?? 0;
+        const menos = (vDif ? ` − vDif ${fmt2(vDif)}` : '') + (vDev ? ` − vDevTrib ${fmt2(vDev)}` : '');
+        if (aliq !== undefined) check({ node: child(gr, vTag), expected: (b * aliq) / 100 - vDif - vDev, tol: 0.01, sev: 'erro', code: codeV, title: `${vTag} diferente de vBC × alíquota${red ? ' efetiva' : ''} (${lbl})`, how: `${fmt2(b)} × ${pct(aliq)}${menos} = ${fmt2(r2((b * aliq) / 100 - vDif - vDev))}` });
         if (red) {
           const pBase = num(child(gr, pTag)), pRed = num(child(red, 'pRedAliq')), pEf = num(child(red, 'pAliqEfet'));
           if (pBase !== undefined && pRed !== undefined && pEf !== undefined) {
-            const e = Math.round(pBase * (1 - pRed / 100) * 10000) / 10000;
-            if (Math.abs(e - pEf) > 0.0001) out.push({ sev: 'aviso', origin: 'calculo', title: `Alíquota efetiva de ${nome} não bate com a redução (${lbl})`, message: `${pct(pBase)} com redução de ${pct(pRed)} dá ${pct(e)}, mas pAliqEfet é ${pct(pEf)}.`, ...at(child(red, 'pAliqEfet')), found: child(red, 'pAliqEfet')!.text, expected: e.toFixed(4), fix: { text: 'Valor calculado a partir da alíquota e do percentual de redução.', value: e.toFixed(4) } });
+            // UB28-10 / UB47-10 / UB66-10: 4 casas, com o redutor de compra governamental quando houver
+            const e = Math.round(pBase * (1 - pRed / 100) * (1 - (pRedutor ?? 0) / 100) * 10000) / 10000;
+            if (Math.abs(e - pEf) > 0.0001) out.push({ sev: 'erro', origin: 'calculo', code: codeEf, title: `Alíquota efetiva de ${nome} não bate com a redução (${lbl})`, message: `${pct(pBase)} com redução de ${pct(pRed)}${pRedutor ? ` e redutor de compra governamental de ${pct(pRedutor)}` : ''} dá ${pct(e)}, mas pAliqEfet é ${pct(pEf)}.`, ...at(child(red, 'pAliqEfet')), found: child(red, 'pAliqEfet')!.text, expected: e.toFixed(4), fix: { text: 'Valor calculado a partir da alíquota e do percentual de redução.', value: e.toFixed(4) } });
           }
         }
         return gr;
       };
-      const uf = esfera('gIBSUF', 'pIBSUF', 'vIBSUF', 'IBS UF');
-      const mun = esfera('gIBSMun', 'pIBSMun', 'vIBSMun', 'IBS Município');
-      const cbs = esfera('gCBS', 'pCBS', 'vCBS', 'CBS');
+      const uf = esfera('gIBSUF', 'pIBSUF', 'vIBSUF', 'IBS UF', '1041', '1035');
+      const mun = esfera('gIBSMun', 'pIBSMun', 'vIBSMun', 'IBS Município', '1052', '1047');
+      const cbs = esfera('gCBS', 'pCBS', 'vCBS', 'CBS', '1069', '1064');
       const vU = val(child(uf, 'vIBSUF')), vM = val(child(mun, 'vIBSMun'));
-      if (vU !== undefined && vM !== undefined) check({ node: child(gI, 'vIBS'), expected: vU + vM, sev: 'erro', title: `vIBS diferente de vIBSUF + vIBSMun (${lbl})`, how: `${fmt2(vU)} + ${fmt2(vM)} = ${fmt2(r2(vU + vM))}` });
+      // UB54a-10: com crédito presumido que deduz (indDeduzCredPres na tabela) o vCredPres sai do vIBS; sem a tabela, não confere
+      if (vU !== undefined && vM !== undefined && !select(ibs, 'gCredPresOper')) check({ node: child(gI, 'vIBS'), expected: vU + vM, sev: 'erro', code: '1150', title: `vIBS diferente de vIBSUF + vIBSMun (${lbl})`, how: `${fmt2(vU)} + ${fmt2(vM)} = ${fmt2(r2(vU + vM))}` });
       // reduções diferentes entre esferas (caso típico: município zerado porque a alíquota municipal é 0)
       const reds = [['UF', uf], ['Município', mun], ['CBS', cbs]].map(([n, gr]) => [n, num(select(gr as XNode, 'gRed/pRedAliq'))] as const).filter(([, v]) => v !== undefined);
       if (reds.length >= 2 && new Set(reds.map(([, v]) => v)).size > 1) {
@@ -674,9 +679,12 @@ export function runNfeRules(nfe: XNode, ctx: RuleCtx): Finding[] {
     T('gIBS/gIBSMun/vIBSMun', 'gIBSMun/vIBSMun', '1084');
     T('gIBS/vIBS', 'vIBS', '1085');
     T('gCBS/vCBS', 'gCBS/vCBS', '1091');
-    T('gIBS/gIBSUF/vDif', 'gIBSUF/gDif/vDif');
-    T('gIBS/gIBSMun/vDif', 'gIBSMun/gDif/vDif');
-    T('gCBS/vDif', 'gCBS/gDif/vDif');
+    T('gIBS/gIBSUF/vDif', 'gIBSUF/gDif/vDif', '1077');
+    T('gIBS/gIBSMun/vDif', 'gIBSMun/gDif/vDif', '1081');
+    T('gCBS/vDif', 'gCBS/gDif/vDif', '1088');
+    T('gIBS/gIBSUF/vDevTrib', 'gIBSUF/gDevTrib/vDevTrib', '1078');
+    T('gIBS/gIBSMun/vDevTrib', 'gIBSMun/gDevTrib/vDevTrib', '1082');
+    T('gCBS/vDevTrib', 'gCBS/gDevTrib/vDevTrib', '1089');
   }
 
   /* ---------- pagamento, cobrança, volumes ---------- */

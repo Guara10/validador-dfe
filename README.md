@@ -8,7 +8,7 @@ Nasceu do suporte técnico a um ERP fiscal: a SEFAZ devolve "225 – Falha no Sc
 
 ## O que ele confere
 
-**Schema oficial (rejeição 225).** O XML é validado com o XSD oficial da NF-e 4.00 (PL_010, já com os grupos de IBS/CBS), usando o próprio libxml2 compilado em WebAssembly. As mensagens do libxml2 são traduzidas:
+**Schema oficial (rejeição 225).** O XML é validado com o XSD oficial da NF-e 4.00 (PL_010g v1.03, com IBS/CBS, valor líquido do produto, ICMS previsto no pagamento antecipado e vinculação com a transação de pagamento), usando o próprio libxml2 compilado em WebAssembly. As mensagens do libxml2 são traduzidas:
 
 | libxml2 diz | O validador mostra |
 |---|---|
@@ -25,6 +25,15 @@ As contas são encadeadas: quando o total não fecha só porque um item está co
 **Coerência.** Chave de acesso contra os campos da nota (502) e dígito verificador (inclusive CNPJ alfanumérico), CFOP contra tipo e destino da operação (518, 519, 772, 773), devolução e documentos referenciados (321, 327, 328, 547, referência à própria chave; a nota original pode estar no cabeçalho ou no item, `DFeReferenciado`, conforme a NT 2025.002-RTC), não contribuinte (508, 696), CST 51 sem `pRedBC`/`pDif` (929), item sem grupo IBS/CBS, prazos (228, 506, 703), fuso horário da UF, peso fora de escala, duplicatas e pagamentos que não fecham.
 
 **Regras do MOC (Anexo I).** Regras de validação do *Anexo I – Leiaute e Regras de Validação da NF-e e da NFC-e* que dá para conferir só com o arquivo, cada uma com o código oficial (`src/core/rules/moc.ts`, com o ID da regra no comentário): dígito verificador de CNPJ (numérico e alfanumérico) e CPF de emitente, destinatário, transportador, autorizados e intermediador (207, 208, 237, 323, 325, 401, 440, 542, 543); GTIN (611, 612, 883, 885, 886, 888); `cNF` proibido ou igual ao `nNF` (897); município de outra UF (271, 273, 275); nome do destinatário em homologação (598, com o texto exigido); indicador de IE (728, 790, 791, 720, 925); NF-e complementar (254, 255); chave referenciada inconsistente ou repetida (522, 524, 679, 683, 680); CEST em item com ST (806); FCP zerado (880, 881); CST/CSOSN com destinatário isento ou não contribuinte (529, 600); alíquota interestadual (693); partilha do ICMS (694, 695); intermediador (434, 438, 439); referência a NF de produtor, NF modelo 1/2 e cupom fiscal vedada pela NT 2026.002 (682, a partir de 01/09/2026 em homologação e 05/10/2026 em produção) e NF-e de saída referenciando NFC-e/CF-e (679, produção a partir de 14/12/2026); pagamento em devolução (871, 904) e troco (869); `nItem` fora de sequência (927); e as restrições da NFC-e (705–718, 736, 742, 743, 753–763, 774, 789, 807, 814, 857, 899). Regra "Obrig." vira erro; "Facul." (a critério da UF) ou com exceções que dependem de tabelas que o validador não tem vira aviso. A tabela de textos oficiais está em `src/core/rej.ts`.
+
+**Notas técnicas posteriores ao MOC.** Também entram as regras conferíveis no arquivo das NTs mais recentes:
+- **NT 2025.002 (IBS/CBS):** alíquotas do período de teste (IBS UF 0,1%, IBS municipal 0% e CBS 0,9% em 2025-2026: 1026, 1036, 1037), valores de cada esfera com diferimento e devolução (1041, 1052, 1069), vIBS (1150), alíquota efetiva com redução e redutor de compra governamental (1035, 1047, 1064) e os totais de diferimento e devolução (1077, 1078, 1081, 1082, 1088, 1089).
+- **NT 2026.002:** refNFP (682), refNF (681) e refECF (924) vedados; NF-e de saída referenciando NFC-e/CF-e (679) e CFOP 5.929/6.929 com NFC-e (375), com as datas de produção; NFC-e acima de R$ 10.000,00 sem destinatário (750).
+- **NT 2026.007:** emitente sem IE (contribuinte exclusivo do IBS/CBS, a partir de 16/11/2026): 156, 157, 158, 161, 162.
+- **NT 2023.003:** CFOP e CST/CSOSN aceitos na NFC-e (725, 382, 386), com as exceções de RS, ES, SP, AM e CE.
+- **NT 2024.003 (agro):** agrotóxico sem receituário (835), receituário sem agrotóxico (309), CPF do responsável técnico (308), GTA de gado bovino em BA, GO, MA e MT (836).
+- **NT 2026.001 e 2026.006:** série x emitente CNPJ/CPF (503, 495) e CNPJ do recebedor do pagamento (1274).
+- **IE:** dígito verificador da inscrição estadual do emitente e do destinatário (209, 210) para RS, SC, PR e SP; as outras UFs não são conferidas.
 
 O Anexo I usado é a versão de 2020; o que foi mudado por NT depois e confirmado com notas autorizadas foi ajustado (por exemplo, a regra 435 do `indIntermed` não é aplicada).
 
@@ -83,12 +92,12 @@ Para atualizar o leiaute: troque os XSDs em `schemas/nfe/` e rode `npm run schem
 - **Mutação:** um erro conhecido é plantado por vez (conta de item, total, formato, chave, datas, tag faltando, grupo faltando). O teste exige que o validador ache o erro, aponte a linha do campo, sugira o valor original e que, aplicando a correção pelo mesmo código da tela, a nota fique limpa.
 - **Casos de borda:** lote `enviNFe`, `nfeProc` com assinatura e protocolo, XML assinado, prefixo de namespace, CDATA, ANSI/UTF-8/BOM, arquivos cortados e entradas inválidas, nota com 300 itens.
 - **Cenários de revisão** (`test/revisao.test.ts`): cada problema encontrado numa revisão independente vira um teste.
-- **Arquivos reais** (fora do repositório): 247 NF-e/NFC-e autorizadas (com devoluções, inclusive referenciadas no item pela reforma tributária, complementares, entradas, NF-e referenciada, produtor rural referenciado e IBS/CBS) sem nenhum erro apontado, e 164 TX2 cujo XML montado é idêntico, campo a campo, ao XML autorizado da mesma chave. O que foi aprendido com eles está em `test/reais.test.ts`, com dados fictícios.
+- **Arquivos reais** (fora do repositório): 247 NF-e/NFC-e autorizadas (56 inscrições estaduais diferentes de RS, SC e PR) (com devoluções, inclusive referenciadas no item pela reforma tributária, complementares, entradas, NF-e referenciada, produtor rural referenciado e IBS/CBS) sem nenhum erro apontado, e 164 TX2 cujo XML montado é idêntico, campo a campo, ao XML autorizado da mesma chave. O que foi aprendido com eles está em `test/reais.test.ts`, com dados fictícios.
 
 ### Estrutura
 
 ```
-schemas/nfe/            XSDs oficiais (PL_010)
+schemas/nfe/            XSDs oficiais (PL_010g v1.03)
 scripts/build-schemas   XSD -> dicionário de campos + schemas sem anotações
 src/core/xml            parser com número de linha e formatador
 src/core/xsd            tradução dos erros do libxml2 + varredura completa

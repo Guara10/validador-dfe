@@ -127,9 +127,9 @@ const GROUP: Record<string, string> = {
   M: 'det/imposto', N: 'det/imposto/ICMS', NA: 'det/imposto/ICMSUFDest', O: 'det/imposto/IPI', P: 'det/imposto/II',
   Q: 'det/imposto/PIS', R: 'det/imposto/PISST', S: 'det/imposto/COFINS', T: 'det/imposto/COFINSST', U: 'det/imposto/ISSQN',
   UA: 'det/impostoDevol', UB: 'det/imposto', V: 'det', VA: 'det/obsItem', VB: 'det', VC: 'det/DFeReferenciado',
-  W: 'total', X: 'transp', Y: 'cobr', YA: 'pag', YB: 'infIntermed', Z: 'infAdic', ZA: 'exporta', ZB: 'compra', ZC: 'cana', ZD: 'infRespTec',
+  W: 'total', X: 'transp', Y: 'cobr', YA: 'pag', YB: 'infIntermed', Z: 'infAdic', ZA: 'exporta', ZB: 'compra', ZC: 'cana', ZD: 'infRespTec', ZF: 'agropecuario', YC: 'gPgtoVinc', NB: 'det/imposto/ICMS',
 };
-const ITEM_LETTERS = /^(H|I|J|K|L|LA|LB|M|N|NA|O|P|Q|R|S|T|U|UA|UB|V|VA|VB|VC)$/;
+const ITEM_LETTERS = /^(H|I|J|K|L|LA|LB|M|N|NA|NB|O|P|Q|R|S|T|U|UA|UB|V|VA|VB|VC)$/;
 
 interface Placed { f: Tx2Field; cands: DNode[]; }
 

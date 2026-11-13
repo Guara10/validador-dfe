@@ -251,6 +251,11 @@ export function suggestValue(v: string, f: Facets | undefined): { value: string;
   }
   // texto: caracteres fora do Latin-1 (corrompidos, travessão, aspas tipográficas...)
   if (/[^\u0020-\u00FF]/.test(v)) {
+    // "ÇÃO"/"ÇÕES" gravado em ANSI e lido como UTF-8 vira dois U+FFFD: DEVOLU��O -> DEVOLUCAO (sem acento, como o resto do texto)
+    const caso = (m: string, up: string) => (m === m.toLowerCase() ? up.toLowerCase() : up);
+    const w = v.replace(/(\p{L})\uFFFD\uFFFD(O|o)(?!\p{L})/gu, (_m, a, o) => a + caso(a + o, 'CA') + o)
+      .replace(/(\p{L})\uFFFD\uFFFD(ES|es)(?!\p{L})/gu, (_m, a, e) => a + caso(a + e, 'CO') + e);
+    if (w !== v && !/[^\u0020-\u00FF]/.test(w)) tries.push({ value: w, how: 'troquei o "ÇÃO"/"ÇÕES" corrompido por CAO/COES (confira o texto)' });
     const t = v.replace(/[\u2013\u2014]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[^\u0020-\u00FF]/g, ' ').replace(/ {2,}/g, ' ').trim();
     tries.push({ value: t, how: 'removi caracteres que o leiaute não aceita' });
   }

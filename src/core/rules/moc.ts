@@ -103,6 +103,18 @@ export function runMocRules(nfe: XNode, ctx: RuleCtx): Finding[] {
   const add = (f: Omit<Finding, 'origin'> & { origin?: Finding['origin'] }) => out.push({ origin: 'regra', ...f } as Finding);
   const isNFCe = mod === '65';
 
+  /* ---------- caractere corrompido visto como ANSI ("ï¿½") ---------- */
+  // O U+FFFD (EF BF BD) aberto num editor ANSI aparece como "ï¿½". Colado no validador, passa no schema;
+  // no arquivo de verdade é U+FFFD, que a SEFAZ rejeita (225). Visto em infAdFisco "DEVOLUï¿½ï¿½O".
+  const walk = (n: XNode) => {
+    if (!n.children.length && n.text?.includes('ï¿½')) {
+      const certo = n.text.replace(/(\p{L})(?:ï¿½){2}(O|o|ES|es)(?!\p{L})/gu, (_m, a, o) => a + (o === o.toLowerCase() ? (o.length > 1 ? 'co' : 'ca') : (o.length > 1 ? 'CO' : 'CA')) + o).replace(/ï¿½/g, '');
+      add({ sev: 'erro', code: '225', title: `${n.name} com caractere corrompido`, message: `O texto tem "ï¿½", que é o caractere corrompido U+FFFD visto num editor ANSI (normalmente um "Ç", "Ã" ou outro acento perdido numa conversão). No arquivo enviado à SEFAZ ele é um caractere inválido e a nota é rejeitada por schema neste campo. Geralmente vem do cadastro (texto de observação ou mensagem fiscal).`, ...at(n), found: n.text, fix: { text: 'Texto sem os caracteres corrompidos (confira a palavra). Corrija também no cadastro de onde o texto veio.', value: certo } });
+    }
+    n.children.forEach(walk);
+  };
+  walk(inf);
+
   /* ---------- CNPJ / CPF (dígito verificador) ---------- */
   const docRules: [string, string, string, 'erro' | 'aviso', string][] = [
     // caminho a partir de infNFe, tag, código, severidade, descrição

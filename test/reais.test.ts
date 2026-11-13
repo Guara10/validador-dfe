@@ -96,6 +96,22 @@ describe('segundo lote de notas reais (devolução da reforma, % e cartão)', ()
   });
 });
 
+describe('caractere corrompido em texto (infAdFisco "DEVOLU��O")', () => {
+  const txt = (v: string) => TX2.replace('infCpl_Z03=Documento de exemplo, sem valor fiscal.', 'infCpl_Z03=Documento de exemplo, sem valor fiscal.\ninfAdFisco_Z02=NFe ' + v + ' REFERENTE A NFe 36287');
+  it('U+FFFD no arquivo é 225 no campo, com a palavra reconstruída', async () => {
+    const a = await run(txt('DEVOLU\uFFFD\uFFFDO'));
+    const f = a.findings.find((x) => x.tx2Field === 'infAdFisco_Z02' && x.sev === 'erro')!;
+    expect(f.code).toBe('225');
+    expect(f.fix?.value).toBe('NFe DEVOLUCAO REFERENTE A NFe 36287');
+  });
+  it('o mesmo texto colado de um editor ANSI ("ï¿½") também é 225', async () => {
+    const a = await run(txt('DEVOLUï¿½ï¿½O'));
+    const f = a.findings.find((x) => x.tx2Field === 'infAdFisco_Z02' && x.sev === 'erro')!;
+    expect(f.code).toBe('225');
+    expect(f.fix?.value).toBe('NFe DEVOLUCAO REFERENTE A NFe 36287');
+  });
+});
+
 describe('NT 2026.002: referências vedadas', () => {
   const nref = 'INCLUIRPARTE=NREF\ncUF_BA11=43\nAAMM_BA12=2611\nCPF_BA14=00059128062\nIE_BA15=1521071974\nmod_BA16=04\nserie_BA17=26\nnNF_BA18=71120001\nSALVARPARTE=NREF';
   it('refNFP (NF de produtor) em nota de produção depois de 05/10/2026 é 682, apontando o bloco NREF', async () => {

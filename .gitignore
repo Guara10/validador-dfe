@@ -4,3 +4,8 @@ dist/
 .DS_Store
 # nunca versionar notas de clientes
 privado/
+# Playwright
+.features-gen/
+test-results/
+playwright-report/
+blob-report/

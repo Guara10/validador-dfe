@@ -1,0 +1,36 @@
+name: Testes E2E (Playwright)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Instalar o navegador
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Build de produção
+        run: npm run build
+      - name: Rodar os cenários BDD
+        run: npx bddgen && npx playwright test --project=${{ matrix.browser }}
+      - name: Guardar o relatório
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-playwright-${{ matrix.browser }}
+          path: playwright-report/
+          retention-days: 14

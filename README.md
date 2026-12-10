@@ -80,6 +80,7 @@ npm test           # testes (exemplos, cenários de revisão, mutações e casos
 npm run test:stress   # varredura pesada: 400 notas geradas + mutações em 40 notas (~10 min)
 npm run build      # gera dist/index.html (arquivo único)
 npm run check -- exemplos/erro-calculos.tx2   # diagnóstico no terminal
+npm run test:e2e   # testes de navegador (Playwright + BDD) em Chromium, Firefox e WebKit
 ```
 
 Para atualizar o leiaute: troque os XSDs em `schemas/nfe/` e rode `npm run schemas`. O dicionário de campos (`src/generated/nfe-dict.json`) e os schemas enxutos são gerados a partir deles.
@@ -94,6 +95,33 @@ Para atualizar o leiaute: troque os XSDs em `schemas/nfe/` e rode `npm run schem
 - **Cenários de revisão** (`test/revisao.test.ts`): cada problema encontrado numa revisão independente vira um teste.
 - **Arquivos reais** (fora do repositório): 247 NF-e/NFC-e autorizadas (56 inscrições estaduais diferentes de RS, SC e PR) (com devoluções, inclusive referenciadas no item pela reforma tributária, complementares, entradas, NF-e referenciada, produtor rural referenciado e IBS/CBS) sem nenhum erro apontado, e 164 TX2 cujo XML montado é idêntico, campo a campo, ao XML autorizado da mesma chave. O que foi aprendido com eles está em `test/reais.test.ts`, com dados fictícios.
 
+### Testes de navegador (E2E)
+
+Os testes acima validam o motor. Os testes E2E validam o que o usuário vê: abrem o build de produção (o mesmo arquivo publicado no GitHub Pages) em **Chromium, Firefox e WebKit** com [Playwright](https://playwright.dev), e os cenários são escritos em **Gherkin em português** com [playwright-bdd](https://github.com/vitalets/playwright-bdd):
+
+```gherkin
+Esquema do Cenário: Nota com erro mostra a rejeição que a SEFAZ daria
+  Quando eu abro o arquivo "<arquivo>"
+  Então o veredito é "Provável rejeição"
+  E o resumo aponta a rejeição "<rejeicao>"
+  E vejo o problema "<problema>"
+```
+
+- **Validação** (`e2e/features/validacao.feature`): notas sem erro em XML e TX2, rejeições 225, 502, 532, 547, 610 e 629, e o valor sugerido para cada erro de cálculo.
+- **Uso** (`e2e/features/uso.feature`): colar o conteúdo, texto que não é nota, menu de exemplos e filtro de erros.
+- **Privacidade** (`e2e/features/privacidade-acessibilidade.feature`): registra toda requisição de rede durante a validação e falha se algum dado sair do navegador (qualquer coisa além de `GET` na própria página e nas fontes do Google). É o teste da promessa "nada é enviado para servidor".
+- **Acessibilidade:** [axe-core](https://github.com/dequelabs/axe-core) nas telas inicial e de resultado, falhando em qualquer violação grave do WCAG 2 A/AA. O primeiro run achou o rótulo "info" com contraste 4,48:1 (mínimo 4,5:1), já corrigido.
+- **Data fixa:** os testes congelam o relógio do navegador em 27/10/2026, a data das notas de exemplo. Sem isso, a regra 228 (emissão com mais de 30 dias) rejeitaria as notas "sem erro" assim que o mês virasse, e os testes quebrariam sozinhos.
+
+Rodam no GitHub Actions a cada push, um job por navegador, com o relatório HTML guardado como artefato.
+
+```bash
+npx playwright install   # uma vez, baixa os navegadores
+npm run test:e2e         # gera o build e roda tudo
+npm run test:e2e:ui      # modo interativo, passo a passo
+npm run test:e2e:report  # abre o último relatório
+```
+
 ### Estrutura
 
 ```
@@ -106,6 +134,8 @@ src/core/tx2            leitura do TX2 e montagem do XML guiada pelo XSD
 src/browser             xmllint (wasm) num Web Worker criado de um Blob
 src/ui                  interface
 exemplos/               notas fictícias usadas nos testes e no menu de exemplos
+e2e/features            cenários BDD em português (Gherkin)
+e2e/steps               passos dos cenários (Playwright)
 ```
 
 ## Próximos passos

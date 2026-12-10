@@ -23,4 +23,6 @@ export default defineConfig({
   base: './',
   plugins: [xmllintWasm(), viteSingleFile()],
   build: { target: 'es2020', outDir: 'dist', reportCompressedSize: false },
-});
+  // Vitest roda só os testes unitários; os de navegador (e2e/) rodam com o Playwright.
+  test: { include: ['test/**/*.test.ts'] },
+} as import('vite').UserConfig);

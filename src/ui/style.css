@@ -91,7 +91,7 @@ main.wrap { padding-block: 18px 48px; display: grid; gap: 16px; }
 /* carimbo de código de rejeição */
 .stamp { display: inline-grid; justify-items: center; border: 1.5px solid currentColor; border-radius: 4px; padding: 1px 7px 2px; line-height: 1.1; min-width: 46px; }
 .stamp b { font: 500 15px/1.15 var(--f-mono); font-variant-numeric: tabular-nums; }
-.stamp small { font-size: 9.5px; letter-spacing: 0.06em; opacity: .85; }
+.stamp small { font-size: 9.5px; letter-spacing: 0.06em; opacity: .9; }
 .stamp.erro { color: var(--erro); background: var(--erro-bg); }
 .stamp.aviso { color: var(--aviso); background: var(--aviso-bg); }
 .stamp.info { color: var(--info); background: var(--info-bg); }
